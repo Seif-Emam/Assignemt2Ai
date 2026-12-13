@@ -1,35 +1,31 @@
-# Iris K-Means Clustering Model (Task D3)
+# Student Performance Analytics & K-Means Clustering (100% Real Data)
 
-Clean Architecture **K-Means Clustering AI Model & Web Dashboard** built on `IRIS.csv` to categorize Iris dataset objects into clusters.
+Clean Architecture AI Analytics & Unsupervised K-Means++ Clustering application built directly on all **1,000,000 real student records** in `student_performance.csv` — zero synthetic or fake data.
 
 ## Project Structure
 
 ```text
 Assignemt2Ai/
-├── IRIS.csv           # Iris dataset (150 objects, 4 features)
-├── main.py            # Composition root & entrypoint (trains model + starts dashboard)
-├── domain.py          # Domain entities, abstract interfaces & application use cases
-├── kmeans_model.py    # CSV repository & scikit-learn K-Means++ clustering engine
-├── server.py          # HTTP REST API & static file server
-├── web/               # Interactive dashboard UI
+├── student_performance.csv   # Real 1,000,000-row dataset (6 columns)
+├── main.py                   # Composition root & CLI entrypoint
+├── domain.py                 # Pure domain entities, ports & use cases
+├── student_analytics.py      # 1M-row EDA, scaling, PCA & K-Means++ engine
+├── server.py                 # Multi-threaded HTTP REST API & static host
+├── web/                      # Interactive dashboard frontend
 │   ├── index.html
 │   ├── styles.css
 │   ├── charts.js
 │   └── app.js
 ├── requirements.txt
-└── README.md
+├── README.md
+└── PROJECT_DOCUMENTATION.md  # Full architecture, findings & technical guide
 ```
 
-## Run the App
+## Quick Start
 
-```bash
+```powershell
+pip install -r requirements.txt
 python main.py
 ```
 
 Then open **http://127.0.0.1:8000** in your browser.
-
-Keep the terminal running while using the dashboard. To use a different port:
-
-```bash
-python main.py --port 8001
-```

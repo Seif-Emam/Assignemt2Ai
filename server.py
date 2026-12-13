@@ -1,4 +1,4 @@
-"""Presentation Layer: lightweight HTTP server exposing REST API & web dashboard."""
+"""Presentation Layer: HTTP REST API & Static Dashboard Server for Student Analytics."""
 
 from __future__ import annotations
 
@@ -9,46 +9,42 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from domain import CategorizeSampleUseCase, ModelSession, TrainKMeansUseCase
+from domain import (
+    AnalyticsSession,
+    CategorizeStudentUseCase,
+    QueryStudentsUseCase,
+    RunStudentAnalysisUseCase,
+)
 
 
-class IrisKMeansServer:
-    """Binds HTTP endpoints to K-Means application use cases and serves web/ assets."""
+class StudentAnalyticsServer:
+    """Multi-threaded HTTP server exposing real-data analytics, K-Means & student explorer APIs."""
 
     def __init__(
         self,
         web_root: Path,
-        train_uc: TrainKMeansUseCase,
-        categorize_uc: CategorizeSampleUseCase,
-        session: ModelSession,
+        run_analysis: RunStudentAnalysisUseCase,
+        categorize_student: CategorizeStudentUseCase,
+        query_students: QueryStudentsUseCase,
+        session: AnalyticsSession,
         host: str = "127.0.0.1",
         port: int = 8000,
     ) -> None:
         self._web_root = web_root.resolve()
-        self._train = train_uc
-        self._categorize = categorize_uc
+        self._run_analysis = run_analysis
+        self._categorize = categorize_student
+        self._query_students = query_students
         self._session = session
         self._host = host
         self._port = port
         self._lock = threading.RLock()
 
     def serve_forever(self) -> None:
-        try:
-            server = ThreadingHTTPServer((self._host, self._port), self._build_handler())
-        except OSError as exc:
-            raise RuntimeError(
-                f"Could not start dashboard on {self._host}:{self._port}: {exc}. "
-                f"Try another port with `python main.py --port 8001`."
-            ) from exc
-
-        bound_host, bound_port = server.server_address[:2]
-        print(
-            f"Iris K-Means Model Dashboard running at http://{bound_host}:{bound_port}",
-            flush=True,
-        )
-        print("Press Ctrl+C to stop.", flush=True)
+        server = ThreadingHTTPServer((self._host, self._port), self._build_handler())
+        print(f"Student Performance Analytics & K-Means Dashboard running at http://{self._host}:{self._port}")
+        print("Press Ctrl+C to stop.")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -64,19 +60,41 @@ class IrisKMeansServer:
                 print(f"[HTTP] {self.address_string()} - {format % args}")
 
             def do_GET(self) -> None:
-                path = urlparse(self.path).path
+                parsed = urlparse(self.path)
+                path = parsed.path
 
                 if path == "/api/health":
                     self._send_json({"status": "ok", "model_ready": parent._session.result is not None})
                     return
 
-                if path == "/api/model":
+                if path == "/api/analysis":
                     with parent._lock:
                         result = parent._session.result
                     if result is None:
-                        self._send_json({"error": "Model not trained."}, HTTPStatus.SERVICE_UNAVAILABLE)
+                        self._send_json({"error": "Model not initialized."}, HTTPStatus.SERVICE_UNAVAILABLE)
                         return
                     self._send_json(result.to_dict())
+                    return
+
+                if path == "/api/students":
+                    qs = parse_qs(parsed.query)
+                    try:
+                        page = int(qs.get("page", ["1"])[0])
+                        page_size = int(qs.get("page_size", ["15"])[0])
+                        cluster = qs.get("cluster", ["all"])[0]
+                        grade = qs.get("grade", ["all"])[0]
+                        search = qs.get("search", [""])[0]
+                        with parent._lock:
+                            page_data = parent._query_students.execute(
+                                page=page,
+                                page_size=page_size,
+                                cluster_filter=cluster,
+                                grade_filter=grade,
+                                search_id=search,
+                            )
+                        self._send_json(page_data.to_dict())
+                    except (ValueError, RuntimeError) as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                     return
 
                 self._serve_static(path)
@@ -102,8 +120,13 @@ class IrisKMeansServer:
                     try:
                         k = int(payload.get("k", 3))
                         scaler = str(payload.get("scaler", "standard"))
+                        feature_set = str(payload.get("feature_set", "performance"))
                         with parent._lock:
-                            result = parent._train.execute(k=k, scaler_key=scaler)
+                            result = parent._run_analysis.execute(
+                                k=k,
+                                scaler_key=scaler,
+                                feature_set=feature_set,
+                            )
                         self._send_json(result.to_dict())
                     except ValueError as exc:
                         self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)

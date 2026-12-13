@@ -1,24 +1,33 @@
 /**
- * app.js — Iris K-Means Clustering Model (D3) Frontend Controller
+ * app.js — Student Performance Analytics & K-Means Frontend Controller
+ * Powered 100% by real data from student_performance.csv via Python REST API.
  */
 
 const PRESETS = {
-  setosa: { sepal_length: 5.0, sepal_width: 3.4, petal_length: 1.5, petal_width: 0.2 },
-  versicolor: { sepal_length: 5.9, sepal_width: 2.8, petal_length: 4.3, petal_width: 1.3 },
-  virginica: { sepal_length: 6.7, sepal_width: 3.1, petal_length: 5.6, petal_width: 2.1 },
-  boundary: { sepal_length: 6.1, sepal_width: 2.9, petal_length: 4.8, petal_width: 1.6 },
+  top: { weekly_self_study_hours: 22.0, attendance_percentage: 92.0, class_participation: 7.5, total_score: 97.5 },
+  solid: { weekly_self_study_hours: 13.5, attendance_percentage: 85.0, class_participation: 6.0, total_score: 82.0 },
+  struggling: { weekly_self_study_hours: 7.5, attendance_percentage: 82.0, class_participation: 5.5, total_score: 63.0 },
+  at_risk: { weekly_self_study_hours: 2.0, attendance_percentage: 78.0, class_participation: 4.5, total_score: 42.0 },
+};
+
+const FEATURE_SHORT = {
+  weekly_self_study_hours: "Study Hrs",
+  attendance_percentage: "Attendance",
+  class_participation: "Participation",
+  total_score: "Total Score",
 };
 
 const state = {
-  model: null,
-  apiLive: false,
-  projection: "pca",
+  data: null,
+  projection: "study_score",
   colorMode: "cluster",
   livePrediction: null,
-  tablePage: 1,
-  tablePageSize: 12,
-  tableSearch: "",
-  tableClusterFilter: "all",
+  page: 1,
+  pageSize: 15,
+  searchId: "",
+  clusterFilter: "all",
+  gradeFilter: "all",
+  searchTimer: null,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -26,31 +35,28 @@ const $ = (sel) => document.querySelector(sel);
 async function init() {
   bindEvents();
   bindScrollSpy();
-  await loadModel();
+  await loadAnalysis();
 }
 
-async function loadModel() {
+async function loadAnalysis() {
   const badge = $("#api-status-badge");
-  const text = $("#api-status-text");
-
+  const txt = $("#api-status-text");
   try {
-    const res = await fetch("/api/model", { cache: "no-store" });
+    const res = await fetch("/api/analysis", { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    state.model = await res.json();
-    state.apiLive = true;
-    badge.classList.remove("static");
-    text.textContent = "Live Model API";
+    state.data = await res.json();
+    badge.classList.remove("offline");
+    txt.textContent = "Live 1M-Row API";
+    hideBanner();
+    renderAll();
+    await Promise.all([
+      runPrediction(getPredictorValues()),
+      loadStudentsPage(),
+    ]);
   } catch (err) {
-    state.apiLive = false;
-    badge.classList.add("static");
-    text.textContent = "Server Offline";
-    showBanner(`Unable to reach the model server (${err.message}). Start the app via \`python main.py\`.`);
-    return;
-  }
-
-  renderAll();
-  if (state.apiLive) {
-    await runPrediction(getPredictorValues());
+    badge.classList.add("offline");
+    txt.textContent = "Server Offline";
+    showBanner(`Unable to connect to Python API (${err.message}). Run \`python main.py\` in your terminal.`);
   }
 }
 
@@ -65,50 +71,138 @@ function hideBanner() {
 }
 
 function renderAll() {
-  const m = state.model;
-  if (!m) return;
+  const d = state.data;
+  if (!d) return;
+  const eda = d.analytics;
 
-  $("#ctrl-k").value = String(m.k);
-  $("#ctrl-scaler").value = m.scaler_used;
+  // Controls sync
+  $("#ctrl-k").value = String(d.k);
+  $("#ctrl-features").value = d.feature_set_used;
+  $("#ctrl-scaler").value = d.scaler_used;
 
-  // KPIs
-  $("#kpi-samples").textContent = String(m.total_samples);
-  $("#kpi-k-sub").textContent = `Grouped into K = ${m.k} clusters (${m.scaler_used})`;
-  $("#kpi-silhouette").textContent = m.silhouette_score.toFixed(3);
-  $("#kpi-inertia").textContent = m.inertia.toFixed(1);
-  $("#kpi-iter-sub").textContent = `Converged in ${m.n_iterations} iterations`;
-  $("#kpi-purity").textContent = `${(m.purity_accuracy * 100).toFixed(1)}%`;
-  $("#kpi-ari-sub").textContent = `ARI = ${m.adjusted_rand_index.toFixed(3)}`;
-  $("#kpi-dbi").textContent = m.davies_bouldin_index.toFixed(3);
-  $("#kpi-chi-sub").textContent = `Calinski-Harabasz: ${m.calinski_harabasz_index.toFixed(1)}`;
+  // Hero & KPIs
+  $("#hero-total-count").textContent = eda.total_records.toLocaleString();
+  $("#kpi-records").textContent = eda.total_records.toLocaleString();
+  $("#kpi-audit-sub").textContent = `${eda.missing_values} nulls · ${eda.duplicate_rows} duplicates`;
 
-  $("#elbow-active-tag").textContent = `Active: K=${m.k}`;
-  $("#centroids-count-tag").textContent = `${m.k} Clusters`;
+  const corrStudyScore = eda.correlation_matrix.weekly_self_study_hours.total_score;
+  $("#kpi-corr").textContent = `${corrStudyScore >= 0 ? "+" : ""}${corrStudyScore.toFixed(4)}`;
+  $("#study-corr-badge").textContent = `Pearson r = ${corrStudyScore >= 0 ? "+" : ""}${corrStudyScore.toFixed(4)}`;
+
+  $("#kpi-silhouette").textContent = d.silhouette_score.toFixed(4);
+  $("#kpi-sil-sub").textContent = `Evaluated on ${d.silhouette_sample_size.toLocaleString()} real rows`;
+
+  $("#kpi-purity").textContent = `${(d.purity_accuracy * 100).toFixed(1)}%`;
+  $("#kpi-ari-sub").textContent = `ARI = ${d.adjusted_rand_index.toFixed(3)} · DBI = ${d.davies_bouldin_index.toFixed(3)}`;
+
+  $("#kpi-inertia").textContent = Math.round(d.inertia).toLocaleString();
+  $("#kpi-fit-sub").textContent = `K=${d.k} (${d.feature_set_used}) · ${d.training_seconds}s fit`;
+
+  // EDA Findings & Charts
+  $("#key-findings-list").innerHTML = eda.key_findings.map((f) => `<li>${f}</li>`).join("");
+  window.StudentCharts.renderGradeBarChart($("#grade-bar-chart"), eda.grade_breakdown);
+  window.StudentCharts.renderStudyCurveChart($("#study-curve-chart"), eda.study_vs_score_curve);
+  window.StudentCharts.renderScoreHistogram($("#score-hist-chart"), eda.score_histogram);
+  renderCorrelationMatrix(eda.correlation_matrix);
+  renderEdaTables(eda);
+
+  // K-Means Charts & Profiles
+  $("#elbow-active-tag").textContent = `Active: K=${d.k}`;
+  $("#centroids-count-tag").textContent = `${d.k} Student Segments`;
+  $("#scatter-sub").textContent =
+    `Displaying ${d.scatter_sample_size.toLocaleString()} real stratified students from ${eda.total_records.toLocaleString()} clustered records, with exact full-dataset centroids (★).`;
 
   renderScatter();
-  window.IrisCharts.renderElbowChart($("#elbow-chart"), m.k_metrics, m.k);
-  window.IrisCharts.renderSilhouetteChart($("#silhouette-chart"), m.k_metrics, m.k);
-  renderClusterProfiles(m.cluster_profiles);
-  populateClusterFilter(m);
-  renderObjectsTable();
+  window.StudentCharts.renderElbowChart($("#elbow-chart"), d.k_metrics, d.k);
+  window.StudentCharts.renderSilhouetteChart($("#silhouette-chart"), d.k_metrics, d.k);
+  renderClusterProfiles(d.cluster_profiles);
+
+  // Populate table cluster filter
+  const sel = $("#table-cluster-filter");
+  sel.innerHTML = `<option value="all">All Clusters (${eda.total_records.toLocaleString()})</option>`;
+  d.cluster_profiles.forEach((p) => {
+    sel.innerHTML += `<option value="${p.cluster_id}">C${p.cluster_id}: ${p.tier_name} (${p.student_count.toLocaleString()})</option>`;
+  });
+  state.clusterFilter = "all";
+  state.page = 1;
+}
+
+function renderCorrelationMatrix(matrix) {
+  const keys = Object.keys(matrix);
+  let html = `<table class="matrix-table"><thead><tr><th></th>`;
+  keys.forEach((k) => { html += `<th>${FEATURE_SHORT[k] || k}</th>`; });
+  html += `</tr></thead><tbody>`;
+
+  keys.forEach((rk) => {
+    html += `<tr><td class="matrix-row-label">${FEATURE_SHORT[rk] || rk}</td>`;
+    keys.forEach((ck) => {
+      const v = matrix[rk][ck];
+      const absV = Math.abs(v);
+      const isDiag = rk === ck;
+      const bg = isDiag
+        ? "rgba(26, 107, 82, 0.85)"
+        : absV > 0.5
+          ? `rgba(26, 107, 82, ${(0.22 + absV * 0.65).toFixed(2)})`
+          : `rgba(108, 124, 116, ${(0.06 + absV * 0.25).toFixed(2)})`;
+      const color = isDiag || absV > 0.55 ? "#FFFFFF" : "#15241E";
+      html += `<td style="background:${bg};color:${color}">${v >= 0 ? "+" : ""}${v.toFixed(3)}</td>`;
+    });
+    html += `</tr>`;
+  });
+  html += `</tbody></table>`;
+  $("#correlation-matrix").innerHTML = html;
+}
+
+function renderEdaTables(eda) {
+  $("#eda-stats-table tbody").innerHTML = eda.feature_summaries
+    .map(
+      (f) => `
+      <tr>
+        <td><strong>${f.label}</strong></td>
+        <td class="mono">${f.mean.toFixed(2)}</td>
+        <td class="mono">${f.std.toFixed(2)}</td>
+        <td class="mono">${f.min_val.toFixed(1)}</td>
+        <td class="mono">${f.q25.toFixed(1)}</td>
+        <td class="mono">${f.median.toFixed(1)}</td>
+        <td class="mono">${f.q75.toFixed(1)}</td>
+        <td class="mono">${f.max_val.toFixed(1)}</td>
+        <td class="mono">${f.outlier_count.toLocaleString()}</td>
+      </tr>`
+    )
+    .join("");
+
+  $("#eda-grades-table tbody").innerHTML = eda.grade_breakdown
+    .map((g) => {
+      const col = window.StudentCharts.GRADE_COLORS[g.grade] || "#1A6B52";
+      return `
+        <tr>
+          <td><span class="tag" style="background:${col}18;color:${col};border:1px solid ${col}44">Grade ${g.grade}</span></td>
+          <td class="mono"><strong>${g.count.toLocaleString()}</strong></td>
+          <td class="mono">${g.percentage.toFixed(2)}%</td>
+          <td class="mono">${g.avg_study_hours.toFixed(2)} h</td>
+          <td class="mono">${g.avg_attendance.toFixed(2)}%</td>
+          <td class="mono">${g.avg_participation.toFixed(2)}</td>
+          <td class="mono"><strong>${g.avg_total_score.toFixed(2)}</strong></td>
+        </tr>`;
+    })
+    .join("");
 }
 
 function renderScatter() {
-  const m = state.model;
-  if (!m) return;
-
+  if (!state.data) return;
   const titles = {
-    pca: "2D PCA Cluster Map & Centroids",
-    petal: "Petal Space Cluster Map (Length vs. Width)",
-    sepal: "Sepal Space Cluster Map (Length vs. Width)",
+    study_score: "K-Means Student Clusters (Weekly Study Hours vs. Total Score)",
+    pca: "K-Means Student Clusters (2D PCA Space)",
+    attendance_score: "K-Means Student Clusters (Attendance vs. Total Score)",
+    participation_score: "K-Means Student Clusters (Class Participation vs. Total Score)",
   };
-  $("#scatter-title").textContent = titles[state.projection] || titles.pca;
+  $("#scatter-title").textContent = titles[state.projection] || titles.study_score;
 
-  window.IrisCharts.renderClusterScatter(
+  window.StudentCharts.renderClusterScatter(
     $("#cluster-scatter-chart"),
     $("#scatter-tooltip"),
     $("#scatter-legend"),
-    m,
+    state.data,
     {
       projection: state.projection,
       colorMode: state.colorMode,
@@ -120,23 +214,23 @@ function renderScatter() {
 function renderClusterProfiles(profiles) {
   $("#cluster-profiles").innerHTML = profiles
     .map((p) => {
-      const col = window.IrisCharts.CLUSTER_COLORS[p.cluster_id % window.IrisCharts.CLUSTER_COLORS.length];
-      const spPills = Object.entries(p.species_breakdown)
-        .map(([sp, cnt]) => `<span class="tag tag-neutral">${sp.replace("Iris-", "")}: ${cnt}</span>`)
+      const col = window.StudentCharts.CLUSTER_COLORS[p.cluster_id % window.StudentCharts.CLUSTER_COLORS.length];
+      const pills = Object.entries(p.grade_distribution)
+        .map(([g, cnt]) => `<span class="tag tag-neutral">${g}: ${cnt.toLocaleString()}</span>`)
         .join("");
-
+      const c = p.centroid_original;
       return `
         <article class="profile-card" style="border-top-color:${col}">
           <div class="profile-top">
             <div>
-              <h3>${p.label}</h3>
-              <span style="font-size:0.8rem;color:var(--text-muted)">Dominant: <strong>${p.dominant_species}</strong></span>
+              <h3>C${p.cluster_id} · ${p.tier_name}</h3>
+              <span style="font-size:0.8rem;color:var(--text-muted)">Dominant Grade: <strong>${p.dominant_grade}</strong></span>
             </div>
-            <span class="profile-count">${p.sample_count} objects (${p.percentage}%)</span>
+            <span class="profile-count">${p.student_count.toLocaleString()} (${p.percentage}%)</span>
           </div>
           <div>
             <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px">
-              <span>Purity</span>
+              <span>Dominant Grade Purity</span>
               <strong class="mono">${(p.purity * 100).toFixed(1)}%</strong>
             </div>
             <div class="purity-bar-track">
@@ -144,89 +238,22 @@ function renderClusterProfiles(profiles) {
             </div>
           </div>
           <div class="centroid-grid">
-            <div class="centroid-cell"><span>Sepal L</span><strong>${p.centroid_original.sepal_length} cm</strong></div>
-            <div class="centroid-cell"><span>Sepal W</span><strong>${p.centroid_original.sepal_width} cm</strong></div>
-            <div class="centroid-cell"><span>Petal L</span><strong>${p.centroid_original.petal_length} cm</strong></div>
-            <div class="centroid-cell"><span>Petal W</span><strong>${p.centroid_original.petal_width} cm</strong></div>
+            <div class="centroid-cell"><span>Study / wk</span><strong>${c.weekly_self_study_hours} h</strong></div>
+            <div class="centroid-cell"><span>Total Score</span><strong>${c.total_score}</strong></div>
+            <div class="centroid-cell"><span>Attendance</span><strong>${c.attendance_percentage}%</strong></div>
+            <div class="centroid-cell"><span>Participation</span><strong>${c.class_participation}</strong></div>
           </div>
-          <div class="species-pills">${spPills}</div>
+          <div class="grade-pills">${pills}</div>
         </article>`;
     })
     .join("");
 }
 
-function populateClusterFilter(m) {
-  const sel = $("#table-cluster-filter");
-  sel.innerHTML = `<option value="all">All Clusters (${m.points.length})</option>`;
-  m.cluster_profiles.forEach((p) => {
-    sel.innerHTML += `<option value="${p.cluster_id}">${p.label} (${p.sample_count})</option>`;
-  });
-  state.tableClusterFilter = "all";
-  state.tablePage = 1;
-}
-
-function renderObjectsTable() {
-  const points = state.model?.points || [];
-  const q = state.tableSearch.trim().toLowerCase();
-
-  const filtered = points.filter((p) => {
-    const matchCluster = state.tableClusterFilter === "all" || String(p.cluster_id) === state.tableClusterFilter;
-    const matchQuery =
-      !q ||
-      String(p.record_id).includes(q) ||
-      p.true_species.toLowerCase().includes(q) ||
-      `cluster ${p.cluster_id}`.includes(q);
-    return matchCluster && matchQuery;
-  });
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / state.tablePageSize));
-  state.tablePage = Math.min(state.tablePage, totalPages);
-  const start = (state.tablePage - 1) * state.tablePageSize;
-  const slice = filtered.slice(start, start + state.tablePageSize);
-
-  $("#d3-objects-table tbody").innerHTML = slice
-    .map((p) => {
-      const col = window.IrisCharts.CLUSTER_COLORS[p.cluster_id % window.IrisCharts.CLUSTER_COLORS.length];
-      return `
-        <tr>
-          <td class="mono">#${p.record_id}</td>
-          <td class="mono">${p.sepal_length.toFixed(1)}</td>
-          <td class="mono">${p.sepal_width.toFixed(1)}</td>
-          <td class="mono">${p.petal_length.toFixed(1)}</td>
-          <td class="mono">${p.petal_width.toFixed(1)}</td>
-          <td>
-            <span class="tag" style="background:${col}18;color:${col};border:1px solid ${col}44">
-              Cluster ${p.cluster_id}
-            </span>
-          </td>
-          <td class="mono">${p.distance_to_centroid.toFixed(3)}</td>
-          <td>${p.true_species}</td>
-        </tr>`;
-    })
-    .join("");
-
-  $("#table-pagination").innerHTML = `
-    <span>Showing ${filtered.length ? start + 1 : 0}–${Math.min(start + state.tablePageSize, filtered.length)} of ${filtered.length} objects</span>
-    <div style="display:flex;gap:0.4rem">
-      <button id="pg-prev" class="btn btn-secondary btn-xs" ${state.tablePage <= 1 ? "disabled" : ""}>← Prev</button>
-      <span style="padding:0.2rem 0.5rem">Page ${state.tablePage} / ${totalPages}</span>
-      <button id="pg-next" class="btn btn-secondary btn-xs" ${state.tablePage >= totalPages ? "disabled" : ""}>Next →</button>
-    </div>
-  `;
-  $("#pg-prev")?.addEventListener("click", () => { state.tablePage = Math.max(1, state.tablePage - 1); renderObjectsTable(); });
-  $("#pg-next")?.addEventListener("click", () => { state.tablePage = Math.min(totalPages, state.tablePage + 1); renderObjectsTable(); });
-}
-
-/* ======================== TRAIN & PREDICT ======================== */
+/* ======================== TRAIN, PREDICT & 1M TABLE ======================== */
 async function trainModel() {
-  if (!state.apiLive) {
-    showBanner("Start `python main.py` to train K-Means interactively.");
-    return;
-  }
-
   const btn = $("#btn-train");
   btn.disabled = true;
-  btn.textContent = "Training…";
+  btn.textContent = "Training 1M Rows…";
 
   try {
     const res = await fetch("/api/train", {
@@ -234,41 +261,40 @@ async function trainModel() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         k: Number($("#ctrl-k").value),
+        feature_set: $("#ctrl-features").value,
         scaler: $("#ctrl-scaler").value,
       }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Training failed");
 
-    state.model = data;
+    state.data = data;
     state.livePrediction = null;
     hideBanner();
     renderAll();
-    await runPrediction(getPredictorValues());
+    await Promise.all([
+      runPrediction(getPredictorValues()),
+      loadStudentsPage(),
+    ]);
   } catch (err) {
     showBanner(`Train error: ${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Train Model";
+    btn.textContent = "Train on 1M Rows";
   }
 }
 
 function getPredictorValues() {
   return {
-    sepal_length: Number($("#in-sl").value),
-    sepal_width: Number($("#in-sw").value),
-    petal_length: Number($("#in-pl").value),
-    petal_width: Number($("#in-pw").value),
+    weekly_self_study_hours: Number($("#in-study").value),
+    attendance_percentage: Number($("#in-att").value),
+    class_participation: Number($("#in-part").value),
+    total_score: Number($("#in-score").value),
   };
 }
 
 async function runPrediction(features) {
   const out = $("#predictor-output");
-  if (!state.apiLive) {
-    out.innerHTML = `<div class="pred-empty">Start <code>python main.py</code> to categorize objects live.</div>`;
-    return;
-  }
-
   try {
     const res = await fetch("/api/predict", {
       method: "POST",
@@ -287,15 +313,15 @@ async function runPrediction(features) {
 }
 
 function renderPrediction(pred) {
-  const col = window.IrisCharts.CLUSTER_COLORS[pred.predicted_cluster % window.IrisCharts.CLUSTER_COLORS.length];
+  const col = window.StudentCharts.CLUSTER_COLORS[pred.predicted_cluster % window.StudentCharts.CLUSTER_COLORS.length];
   const bars = pred.distances_to_centroids
     .map((d) => {
-      const c = window.IrisCharts.CLUSTER_COLORS[d.cluster_id % window.IrisCharts.CLUSTER_COLORS.length];
+      const c = window.StudentCharts.CLUSTER_COLORS[d.cluster_id % window.StudentCharts.CLUSTER_COLORS.length];
       const pct = Math.round(d.proximity_weight * 100);
       return `
         <div class="dist-bar-row">
           <div class="dist-bar-label">
-            <span><strong>${d.cluster_label}</strong> (${d.mapped_species.replace("Iris-", "")})</span>
+            <span><strong>C${d.cluster_id} · ${d.tier_name}</strong> (Grade ${d.dominant_grade})</span>
             <code>d = ${d.euclidean_distance.toFixed(3)}</code>
           </div>
           <div class="purity-bar-track">
@@ -308,17 +334,78 @@ function renderPrediction(pred) {
   $("#predictor-output").innerHTML = `
     <div class="pred-headline">
       <div>
-        <span class="pred-kicker">Assigned K-Means Cluster</span>
-        <div class="pred-cluster-title" style="color:${col}">${pred.cluster_label} · ${pred.mapped_species}</div>
+        <span class="pred-kicker">Assigned K-Means Segment</span>
+        <div class="pred-cluster-title" style="color:${col}">C${pred.predicted_cluster} · ${pred.tier_name}</div>
       </div>
-      <span class="tag tag-emerald">Nearest Centroid Match</span>
+      <span class="tag tag-emerald">Typical Grade: ${pred.dominant_grade}</span>
     </div>
-    <h4 style="font-size:0.84rem;margin-bottom:0.65rem">Euclidean Distance to Every Centroid (${pred.scaler_used})</h4>
+    <div class="percentile-pair">
+      <div class="pct-box">
+        <span>Total Score Percentile (vs. 1M real students)</span>
+        <strong>Top ${(100 - pred.score_percentile).toFixed(1)}% (P${pred.score_percentile})</strong>
+      </div>
+      <div class="pct-box">
+        <span>Self-Study Percentile (vs. 1M real students)</span>
+        <strong>Top ${(100 - pred.study_percentile).toFixed(1)}% (P${pred.study_percentile})</strong>
+      </div>
+    </div>
+    <h4 style="font-size:0.83rem;margin-bottom:0.55rem">Euclidean Distance to Cluster Centroids (${pred.scaler_used}, ${pred.feature_set_used})</h4>
     ${bars}
-    <div style="margin-top:0.8rem;font-size:0.79rem;color:var(--text-muted)">
-      PCA Coordinates: <code class="mono">(${pred.pca_coordinates[0].toFixed(2)}, ${pred.pca_coordinates[1].toFixed(2)})</code> — plotted as ★ on the Cluster Map above.
-    </div>
   `;
+}
+
+async function loadStudentsPage() {
+  const params = new URLSearchParams({
+    page: String(state.page),
+    page_size: String(state.pageSize),
+    cluster: state.clusterFilter,
+    grade: state.gradeFilter,
+    search: state.searchId,
+  });
+
+  try {
+    const res = await fetch(`/api/students?${params.toString()}`, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Query failed");
+
+    const tbody = $("#students-table tbody");
+    if (!data.items.length) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:1.5rem">No matching real student records found.</td></tr>`;
+    } else {
+      tbody.innerHTML = data.items
+        .map((r) => {
+          const cCol = window.StudentCharts.CLUSTER_COLORS[r.cluster_id % window.StudentCharts.CLUSTER_COLORS.length];
+          const gCol = window.StudentCharts.GRADE_COLORS[r.grade] || "#1A6B52";
+          return `
+            <tr>
+              <td class="mono"><strong>#${r.student_id.toLocaleString()}</strong></td>
+              <td class="mono">${r.weekly_self_study_hours.toFixed(1)} h</td>
+              <td class="mono">${r.attendance_percentage.toFixed(1)}%</td>
+              <td class="mono">${r.class_participation.toFixed(1)}</td>
+              <td class="mono"><strong>${r.total_score.toFixed(1)}</strong></td>
+              <td><span class="tag" style="background:${gCol}18;color:${gCol};border:1px solid ${gCol}44">${r.grade}</span></td>
+              <td><span class="tag" style="background:${cCol}18;color:${cCol};border:1px solid ${cCol}44">C${r.cluster_id} · ${r.tier_name}</span></td>
+              <td class="mono">${r.distance_to_centroid.toFixed(3)}</td>
+            </tr>`;
+        })
+        .join("");
+    }
+
+    const start = data.total_matching ? (data.page - 1) * data.page_size + 1 : 0;
+    const end = Math.min(data.page * data.page_size, data.total_matching);
+    $("#table-pagination").innerHTML = `
+      <span>Showing ${start.toLocaleString()}–${end.toLocaleString()} of <strong>${data.total_matching.toLocaleString()}</strong> matching real students</span>
+      <div style="display:flex;gap:0.4rem">
+        <button id="pg-prev" class="btn btn-secondary btn-xs" ${data.page <= 1 ? "disabled" : ""}>← Prev</button>
+        <span style="padding:0.2rem 0.5rem">Page ${data.page.toLocaleString()} / ${data.total_pages.toLocaleString()}</span>
+        <button id="pg-next" class="btn btn-secondary btn-xs" ${data.page >= data.total_pages ? "disabled" : ""}>Next →</button>
+      </div>
+    `;
+    $("#pg-prev")?.addEventListener("click", () => { state.page = Math.max(1, state.page - 1); loadStudentsPage(); });
+    $("#pg-next")?.addEventListener("click", () => { state.page = Math.min(data.total_pages, state.page + 1); loadStudentsPage(); });
+  } catch (err) {
+    showBanner(`Table query error: ${err.message}`);
+  }
 }
 
 /* ======================== EVENTS ======================== */
@@ -327,21 +414,35 @@ function bindEvents() {
   $("#ctrl-projection").addEventListener("change", (e) => { state.projection = e.target.value; renderScatter(); });
   $("#ctrl-color-mode").addEventListener("change", (e) => { state.colorMode = e.target.value; renderScatter(); });
 
-  $("#table-search").addEventListener("input", (e) => { state.tableSearch = e.target.value; state.tablePage = 1; renderObjectsTable(); });
-  $("#table-cluster-filter").addEventListener("change", (e) => { state.tableClusterFilter = e.target.value; state.tablePage = 1; renderObjectsTable(); });
+  $("#table-search").addEventListener("input", (e) => {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(() => {
+      state.searchId = e.target.value.trim();
+      state.page = 1;
+      loadStudentsPage();
+    }, 220);
+  });
+  $("#table-cluster-filter").addEventListener("change", (e) => { state.clusterFilter = e.target.value; state.page = 1; loadStudentsPage(); });
+  $("#table-grade-filter").addEventListener("change", (e) => { state.gradeFilter = e.target.value; state.page = 1; loadStudentsPage(); });
 
-  [["#in-sl", "#val-sl"], ["#in-sw", "#val-sw"], ["#in-pl", "#val-pl"], ["#in-pw", "#val-pw"]].forEach(([inp, out]) => {
-    $(inp).addEventListener("input", (e) => { $(out).textContent = Number(e.target.value).toFixed(1); });
+  const sliderConfigs = [
+    ["#in-study", "#val-study", (v) => `${Number(v).toFixed(1)} h`],
+    ["#in-att", "#val-att", (v) => `${Number(v).toFixed(1)}%`],
+    ["#in-part", "#val-part", (v) => Number(v).toFixed(1)],
+    ["#in-score", "#val-score", (v) => Number(v).toFixed(1)],
+  ];
+  sliderConfigs.forEach(([inp, out, fmt]) => {
+    $(inp).addEventListener("input", (e) => { $(out).textContent = fmt(e.target.value); });
   });
 
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const p = PRESETS[btn.dataset.preset];
       if (!p) return;
-      $("#in-sl").value = p.sepal_length; $("#val-sl").textContent = p.sepal_length.toFixed(1);
-      $("#in-sw").value = p.sepal_width; $("#val-sw").textContent = p.sepal_width.toFixed(1);
-      $("#in-pl").value = p.petal_length; $("#val-pl").textContent = p.petal_length.toFixed(1);
-      $("#in-pw").value = p.petal_width; $("#val-pw").textContent = p.petal_width.toFixed(1);
+      $("#in-study").value = p.weekly_self_study_hours; $("#val-study").textContent = `${p.weekly_self_study_hours.toFixed(1)} h`;
+      $("#in-att").value = p.attendance_percentage; $("#val-att").textContent = `${p.attendance_percentage.toFixed(1)}%`;
+      $("#in-part").value = p.class_participation; $("#val-part").textContent = p.class_participation.toFixed(1);
+      $("#in-score").value = p.total_score; $("#val-score").textContent = p.total_score.toFixed(1);
       runPrediction(p);
     });
   });

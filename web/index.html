@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Iris K-Means Clustering Model — D3 Dashboard</title>
+  <title>Student Performance Analytics &amp; K-Means Clustering</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -15,24 +15,23 @@
       <a href="#overview" class="brand">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
-            <circle cx="14" cy="14" r="12" stroke="currentColor" stroke-width="1.6" opacity="0.25"/>
-            <circle cx="9.5" cy="11" r="3.2" fill="#1A6B52"/>
-            <circle cx="18.5" cy="11.5" r="3.2" fill="#C96A2B"/>
-            <circle cx="14" cy="18.5" r="3.2" fill="#5B4BB7"/>
+            <rect x="3" y="15" width="5" height="9" rx="1.5" fill="#C96A2B"/>
+            <rect x="11.5" y="10" width="5" height="14" rx="1.5" fill="#5B4BB7"/>
+            <rect x="20" y="4" width="5" height="20" rx="1.5" fill="#1A6B52"/>
           </svg>
         </span>
         <span class="brand-text">
-          <strong>Iris K-Means Studio</strong>
-          <small>D3 Cluster Model · Clean Architecture</small>
+          <strong>Student Performance AI</strong>
+          <small>Real-Data Analytics &amp; K-Means (1M Records)</small>
         </span>
       </a>
 
-      <nav class="nav-links" aria-label="Model dashboard navigation">
+      <nav class="nav-links" aria-label="Dashboard sections">
         <a href="#overview" class="nav-pill active">Overview</a>
-        <a href="#cluster-map" class="nav-pill">Cluster Map</a>
-        <a href="#centroids" class="nav-pill">Centroids</a>
+        <a href="#dataset-analytics" class="nav-pill">Dataset Analysis</a>
+        <a href="#cluster-map" class="nav-pill">K-Means Clusters</a>
         <a href="#categorizer" class="nav-pill nav-pill-accent">Live Categorizer</a>
-        <a href="#objects-table" class="nav-pill">Categorized Objects</a>
+        <a href="#students-explorer" class="nav-pill">1M Student Explorer</a>
       </nav>
 
       <span id="api-status-badge" class="status-badge">
@@ -45,16 +44,18 @@
   <main class="container">
     <div id="global-banner" class="banner hidden" role="alert"></div>
 
-    <!-- HERO & MODEL KPIs -->
+    <!-- HERO & MODEL CONTROLS -->
     <section id="overview" class="section-hero">
       <div class="hero-header">
         <div>
-          <span class="task-badge">Task 01 · D3 — K-Means Cluster Model</span>
-          <h1>Iris Dataset K-Means Categorization</h1>
+          <span class="task-badge">100% Real Data · Clean Architecture · K-Means++</span>
+          <h1>Student Performance Analytics &amp; Clustering</h1>
           <p class="hero-sub">
-            Unsupervised K-Means++ clustering model trained on <code>IRIS.csv</code> (4 botanical features) to categorize dataset objects into natural clusters.
+            Full exploratory analysis and unsupervised K-Means segmentation computed directly across all
+            <strong id="hero-total-count">1,000,000</strong> real records in <code>student_performance.csv</code> — zero synthetic or fake data.
           </p>
         </div>
+
         <div class="control-bar">
           <div class="control-group">
             <label for="ctrl-k">Clusters (K)</label>
@@ -67,65 +68,181 @@
             </select>
           </div>
           <div class="control-group">
-            <label for="ctrl-scaler">Feature Scaler</label>
+            <label for="ctrl-features">Feature Set</label>
+            <select id="ctrl-features">
+              <option value="performance" selected>Performance Drivers (Study + Score)</option>
+              <option value="all">All 4 Features</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label for="ctrl-scaler">Scaler</label>
             <select id="ctrl-scaler">
               <option value="standard" selected>StandardScaler</option>
               <option value="minmax">MinMaxScaler</option>
               <option value="robust">RobustScaler</option>
-              <option value="raw">Raw (cm)</option>
+              <option value="raw">Raw Values</option>
             </select>
           </div>
-          <button id="btn-train" class="btn btn-primary">Train Model</button>
+          <button id="btn-train" class="btn btn-primary">Train on 1M Rows</button>
         </div>
       </div>
 
       <!-- KPI Strip -->
       <div class="kpi-grid">
         <article class="kpi-card">
-          <span class="kpi-label">Categorized Objects</span>
-          <strong class="kpi-value" id="kpi-samples">—</strong>
-          <span class="kpi-sub" id="kpi-k-sub">IRIS.csv observations</span>
+          <span class="kpi-label">Real Student Records</span>
+          <strong class="kpi-value" id="kpi-records">—</strong>
+          <span class="kpi-sub" id="kpi-audit-sub">Auditing CSV…</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Study ↔ Score Corr (r)</span>
+          <strong class="kpi-value" id="kpi-corr">—</strong>
+          <span class="kpi-sub">Exact Pearson across 1M rows</span>
         </article>
         <article class="kpi-card">
           <span class="kpi-label">Silhouette Score</span>
           <strong class="kpi-value" id="kpi-silhouette">—</strong>
-          <span class="kpi-sub">Cluster separation [-1, 1]</span>
+          <span class="kpi-sub" id="kpi-sil-sub">Cohesion vs. separation</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Cluster Purity / ARI</span>
+          <strong class="kpi-value" id="kpi-purity">—</strong>
+          <span class="kpi-sub" id="kpi-ari-sub">Alignment with actual grades</span>
         </article>
         <article class="kpi-card">
           <span class="kpi-label">WCSS Inertia</span>
           <strong class="kpi-value" id="kpi-inertia">—</strong>
-          <span class="kpi-sub" id="kpi-iter-sub">Converged iterations</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Cluster Purity</span>
-          <strong class="kpi-value" id="kpi-purity">—</strong>
-          <span class="kpi-sub" id="kpi-ari-sub">ARI alignment check</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Davies-Bouldin</span>
-          <strong class="kpi-value" id="kpi-dbi">—</strong>
-          <span class="kpi-sub" id="kpi-chi-sub">Lower is tighter</span>
+          <span class="kpi-sub" id="kpi-fit-sub">Full 1M K-Means++ fit</span>
         </article>
       </div>
     </section>
 
-    <!-- INTERACTIVE CLUSTER SCATTER PLOT & DIAGNOSTICS -->
+    <!-- SECTION 1: REAL DATASET ANALYTICS (EDA) -->
+    <section id="dataset-analytics" class="section-block">
+      <div class="section-title-row">
+        <div>
+          <h2>Real Dataset Exploratory Analysis</h2>
+          <p class="card-sub">Every statistic, distribution, and correlation below is calculated directly from all 1,000,000 rows of <code>student_performance.csv</code>.</p>
+        </div>
+        <span class="tag tag-emerald">Zero Fake Data · Exact Aggregates</span>
+      </div>
+
+      <!-- Data-Driven Findings -->
+      <div class="card findings-card">
+        <h3>Key Analytical Findings from <code>student_performance.csv</code></h3>
+        <ul id="key-findings-list" class="findings-list"></ul>
+      </div>
+
+      <!-- Charts Row 1: Grade Distribution & Study vs Score -->
+      <div class="two-col-grid">
+        <article class="card">
+          <div class="card-header-row">
+            <div>
+              <h3>Actual Grade Distribution (1,000,000 Students)</h3>
+              <p class="card-sub">Exact student counts and percentages across grades A through F.</p>
+            </div>
+          </div>
+          <svg id="grade-bar-chart" class="chart-svg" viewBox="0 0 540 265"></svg>
+        </article>
+
+        <article class="card">
+          <div class="card-header-row">
+            <div>
+              <h3>Weekly Study Hours vs. Mean Total Score</h3>
+              <p class="card-sub">Real average score across 5-hour weekly self-study brackets.</p>
+            </div>
+            <span class="tag tag-emerald" id="study-corr-badge">r = +0.8122</span>
+          </div>
+          <svg id="study-curve-chart" class="chart-svg" viewBox="0 0 540 265"></svg>
+        </article>
+      </div>
+
+      <!-- Charts Row 2: Score Histogram & Correlation Matrix -->
+      <div class="two-col-grid">
+        <article class="card">
+          <div class="card-header-row">
+            <div>
+              <h3>Total Score Distribution Histogram</h3>
+              <p class="card-sub">Real student volume across 10-point score intervals (0–100).</p>
+            </div>
+          </div>
+          <svg id="score-hist-chart" class="chart-svg" viewBox="0 0 540 265"></svg>
+        </article>
+
+        <article class="card">
+          <div class="card-header-row">
+            <div>
+              <h3>Feature Correlation Matrix (Pearson r)</h3>
+              <p class="card-sub">Reveals why study hours drive scores while attendance &amp; participation are uncorrelated.</p>
+            </div>
+          </div>
+          <div id="correlation-matrix" class="matrix-wrap"></div>
+        </article>
+      </div>
+
+      <!-- Feature Descriptive Stats Table -->
+      <div class="card">
+        <h3>Feature Descriptive Statistics &amp; IQR Outliers (All 1,000,000 Records)</h3>
+        <div class="table-scroll" style="margin-top:0.75rem">
+          <table class="data-table" id="eda-stats-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>Mean</th>
+                <th>Std Dev</th>
+                <th>Min</th>
+                <th>Q25</th>
+                <th>Median</th>
+                <th>Q75</th>
+                <th>Max</th>
+                <th>IQR Outliers</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Grade Averages Table -->
+      <div class="card">
+        <h3>Real Performance Averages by Grade</h3>
+        <div class="table-scroll" style="margin-top:0.75rem">
+          <table class="data-table" id="eda-grades-table">
+            <thead>
+              <tr>
+                <th>Grade</th>
+                <th>Students</th>
+                <th>Share (%)</th>
+                <th>Avg Study Hours / wk</th>
+                <th>Avg Attendance (%)</th>
+                <th>Avg Participation</th>
+                <th>Avg Total Score</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: K-MEANS CLUSTERING MODEL -->
     <section id="cluster-map" class="section-block">
       <div class="card">
         <div class="card-header-row">
           <div>
-            <h2 id="scatter-title">2D PCA Cluster Map &amp; Centroids</h2>
-            <p class="card-sub" id="scatter-sub">Hover over any object to inspect measurements, assigned cluster, and centroid distance.</p>
+            <h2 id="scatter-title">K-Means Student Cluster Map</h2>
+            <p class="card-sub" id="scatter-sub">Displaying 1,500 real stratified students sampled from 1,000,000 clustered records, with exact full-dataset centroids (★).</p>
           </div>
           <div class="view-controls">
             <select id="ctrl-projection" aria-label="Plot axes">
-              <option value="pca" selected>Axes: PCA (PC1 vs PC2)</option>
-              <option value="petal">Axes: Petal Length vs Width</option>
-              <option value="sepal">Axes: Sepal Length vs Width</option>
+              <option value="study_score" selected>Axes: Study Hours vs. Total Score</option>
+              <option value="pca">Axes: 2D PCA Projection</option>
+              <option value="attendance_score">Axes: Attendance vs. Total Score</option>
+              <option value="participation_score">Axes: Participation vs. Total Score</option>
             </select>
             <select id="ctrl-color-mode" aria-label="Color mode">
-              <option value="cluster" selected>Color: Assigned Cluster</option>
-              <option value="species">Color: True Species</option>
+              <option value="cluster" selected>Color: K-Means Cluster</option>
+              <option value="grade">Color: Actual Grade</option>
             </select>
           </div>
         </div>
@@ -133,18 +250,18 @@
         <div id="scatter-legend" class="chart-legend"></div>
 
         <div class="scatter-wrap">
-          <svg id="cluster-scatter-chart" class="chart-svg" viewBox="0 0 920 440" role="img" aria-label="Iris K-Means cluster scatter plot"></svg>
+          <svg id="cluster-scatter-chart" class="chart-svg" viewBox="0 0 920 440" role="img" aria-label="Student K-Means cluster scatter plot"></svg>
           <div id="scatter-tooltip" class="chart-tooltip hidden"></div>
         </div>
       </div>
 
-      <!-- Compact Elbow + Silhouette Diagnostics -->
+      <!-- Elbow & Silhouette -->
       <div class="two-col-grid">
         <article class="card">
           <div class="card-header-row">
             <div>
-              <h3>Elbow Curve (WCSS Inertia, K = 1..8)</h3>
-              <p class="card-sub">Within-cluster sum of squared distances across K values.</p>
+              <h3>Elbow Curve (WCSS Inertia, K = 1..7)</h3>
+              <p class="card-sub">Evaluated on 50,000 real sampled students for rapid K diagnostics.</p>
             </div>
             <span class="tag tag-emerald" id="elbow-active-tag">Active: K=3</span>
           </div>
@@ -154,39 +271,37 @@
         <article class="card">
           <div class="card-header-row">
             <div>
-              <h3>Silhouette Score by Cluster Count (K = 2..8)</h3>
-              <p class="card-sub">Internal cohesion &amp; separation quality across candidate K.</p>
+              <h3>Silhouette Score by K (K = 2..7)</h3>
+              <p class="card-sub">Higher values indicate cleaner separation between student segments.</p>
             </div>
             <span class="tag tag-iris">Higher = Better</span>
           </div>
           <svg id="silhouette-chart" class="chart-svg" viewBox="0 0 540 265"></svg>
         </article>
       </div>
-    </section>
 
-    <!-- CLUSTER CENTROIDS & PROFILES -->
-    <section id="centroids" class="section-block">
+      <!-- Cluster Centroid Profile Cards -->
       <div class="section-title-row">
-        <h2>Cluster Centroids &amp; Object Distribution</h2>
+        <h2>Discovered Student Cluster Profiles (Full 1,000,000 Records)</h2>
         <span class="tag tag-neutral" id="centroids-count-tag">3 Clusters</span>
       </div>
       <div class="profiles-grid" id="cluster-profiles"></div>
     </section>
 
-    <!-- LIVE OBJECT CATEGORIZER -->
+    <!-- SECTION 3: LIVE STUDENT CATEGORIZER -->
     <section id="categorizer" class="section-block">
       <div class="card">
         <div class="card-header-row">
           <div>
             <span class="tag tag-emerald">Live K-Means Inference</span>
-            <h2 style="margin-top:0.3rem">Categorize a New Iris Object</h2>
-            <p class="card-sub">Set sepal &amp; petal measurements to assign a flower to its nearest K-Means centroid and plot it on the cluster map.</p>
+            <h2 style="margin-top:0.3rem">Categorize a Student Profile</h2>
+            <p class="card-sub">Adjust weekly study hours, attendance, participation, and score to assign a student to the nearest K-Means cluster and compute real 1M-student percentile ranks.</p>
           </div>
           <div class="preset-buttons">
-            <button class="btn btn-secondary btn-xs preset-btn" data-preset="setosa">Setosa-like</button>
-            <button class="btn btn-secondary btn-xs preset-btn" data-preset="versicolor">Versicolor-like</button>
-            <button class="btn btn-secondary btn-xs preset-btn" data-preset="virginica">Virginica-like</button>
-            <button class="btn btn-secondary btn-xs preset-btn" data-preset="boundary">Boundary</button>
+            <button class="btn btn-secondary btn-xs preset-btn" data-preset="top">Top Achiever</button>
+            <button class="btn btn-secondary btn-xs preset-btn" data-preset="solid">Moderate Performer</button>
+            <button class="btn btn-secondary btn-xs preset-btn" data-preset="struggling">Developing</button>
+            <button class="btn btn-secondary btn-xs preset-btn" data-preset="at_risk">At-Risk Student</button>
           </div>
         </div>
 
@@ -194,74 +309,82 @@
           <form id="predict-form" class="predictor-inputs">
             <div class="slider-field">
               <div class="slider-header">
-                <label for="in-sl">Sepal Length (cm)</label>
-                <output id="val-sl">5.8</output>
+                <label for="in-study">Weekly Self-Study Hours</label>
+                <output id="val-study">15.0 h</output>
               </div>
-              <input id="in-sl" type="range" min="4.0" max="8.2" step="0.1" value="5.8" />
+              <input id="in-study" type="range" min="0" max="40" step="0.5" value="15.0" />
             </div>
 
             <div class="slider-field">
               <div class="slider-header">
-                <label for="in-sw">Sepal Width (cm)</label>
-                <output id="val-sw">3.0</output>
+                <label for="in-att">Attendance Percentage</label>
+                <output id="val-att">85.0%</output>
               </div>
-              <input id="in-sw" type="range" min="1.8" max="4.6" step="0.1" value="3.0" />
+              <input id="in-att" type="range" min="50" max="100" step="0.5" value="85.0" />
             </div>
 
             <div class="slider-field">
               <div class="slider-header">
-                <label for="in-pl">Petal Length (cm)</label>
-                <output id="val-pl">4.3</output>
+                <label for="in-part">Class Participation (0–10)</label>
+                <output id="val-part">6.0</output>
               </div>
-              <input id="in-pl" type="range" min="0.8" max="7.2" step="0.1" value="4.3" />
+              <input id="in-part" type="range" min="0" max="10" step="0.1" value="6.0" />
             </div>
 
             <div class="slider-field">
               <div class="slider-header">
-                <label for="in-pw">Petal Width (cm)</label>
-                <output id="val-pw">1.3</output>
+                <label for="in-score">Total Score (0–100)</label>
+                <output id="val-score">84.0</output>
               </div>
-              <input id="in-pw" type="range" min="0.1" max="2.8" step="0.1" value="1.3" />
+              <input id="in-score" type="range" min="10" max="100" step="0.5" value="84.0" />
             </div>
 
-            <button type="submit" class="btn btn-primary full-width">Assign to Cluster</button>
+            <button type="submit" class="btn btn-primary full-width">Categorize Student &amp; Plot ★</button>
           </form>
 
           <div class="predictor-output" id="predictor-output">
-            <div class="pred-empty">Adjust sliders or select a preset to categorize a flower via <code>POST /api/predict</code>.</div>
+            <div class="pred-empty">Adjust sliders or click a preset to categorize via <code>POST /api/predict</code>.</div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- CATEGORIZED DATASET OBJECTS TABLE -->
-    <section id="objects-table" class="section-block">
+    <!-- SECTION 4: REAL 1,000,000-ROW STUDENT EXPLORER -->
+    <section id="students-explorer" class="section-block">
       <div class="card">
         <div class="card-header-row">
           <div>
-            <h2>Categorized Dataset Objects</h2>
-            <p class="card-sub">All <code>IRIS.csv</code> objects with assigned K-Means cluster and Euclidean distance to centroid.</p>
+            <h2>Real Student Records Explorer (1,000,000 Rows)</h2>
+            <p class="card-sub">Live server-side query across every real student in <code>student_performance.csv</code> — search any exact <code>student_id</code> (1–1,000,000) or filter by cluster &amp; grade.</p>
           </div>
           <div class="table-filters">
-            <input id="table-search" type="search" placeholder="Search ID or species…" aria-label="Search objects" />
+            <input id="table-search" type="search" placeholder="Exact student_id (e.g. 500000)…" aria-label="Search student ID" />
             <select id="table-cluster-filter" aria-label="Filter by cluster">
               <option value="all">All Clusters</option>
+            </select>
+            <select id="table-grade-filter" aria-label="Filter by grade">
+              <option value="all">All Grades</option>
+              <option value="A">Grade A</option>
+              <option value="B">Grade B</option>
+              <option value="C">Grade C</option>
+              <option value="D">Grade D</option>
+              <option value="F">Grade F</option>
             </select>
           </div>
         </div>
 
         <div class="table-scroll">
-          <table class="data-table" id="d3-objects-table">
+          <table class="data-table" id="students-table">
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Sepal L (cm)</th>
-                <th>Sepal W (cm)</th>
-                <th>Petal L (cm)</th>
-                <th>Petal W (cm)</th>
+                <th>Student ID</th>
+                <th>Study Hours/wk</th>
+                <th>Attendance (%)</th>
+                <th>Participation</th>
+                <th>Total Score</th>
+                <th>Actual Grade</th>
                 <th>Assigned Cluster</th>
-                <th>Centroid Distance</th>
-                <th>Reference Species</th>
+                <th>Centroid Dist.</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -275,8 +398,8 @@
 
   <footer class="footer">
     <div class="footer-inner">
-      <strong>Iris K-Means Studio (Task D3)</strong>
-      <span id="footer-meta">Clean Architecture · Domain → Application → Infrastructure → Presentation</span>
+      <strong>Student Performance Analytics &amp; K-Means Studio</strong>
+      <span id="footer-meta">Clean Architecture · 100% Real Data from student_performance.csv</span>
     </div>
   </footer>
 
